@@ -53,3 +53,4 @@ anistream/next-env.d.ts
 .atl/.skill-registry.cache.json
 .atl/skill-registry.md
 imagenes/
+scraper/scripts/output/
