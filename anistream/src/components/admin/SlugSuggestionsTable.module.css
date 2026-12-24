@@ -1,0 +1,24 @@
+.container { width: 100%; }
+.toolbar, .pagination { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: 1rem 0; color: var(--color-text-secondary); }
+.toolbar label { display: flex; align-items: center; gap: 0.5rem; }
+.toolbar select, .pagination button, .actions button { border: 1px solid var(--color-border); border-radius: var(--radius-md); padding: 0.45rem 0.7rem; color: var(--color-text-primary); background: var(--color-bg-primary); font: inherit; }
+.tableWrap { overflow-x: auto; }
+.table { width: 100%; border-collapse: collapse; font-size: 0.85rem; }
+.table th, .table td { border-bottom: 1px solid var(--color-border); padding: 0.8rem 0.65rem; text-align: left; vertical-align: top; }
+.table th { color: var(--color-text-secondary); white-space: nowrap; }
+.table a { color: var(--color-brand); }
+.comparison { min-width: 12rem; }
+.factRow { display: grid; grid-template-columns: 4.2rem 1fr 1fr; gap: 0.35rem; padding: 0.2rem 0; }
+.factRow strong { text-transform: capitalize; }
+.mismatch { color: #fb7185; font-weight: 700; text-decoration: underline; text-decoration-style: wavy; }
+.checks { max-width: 18rem; max-height: 12rem; overflow: auto; margin: 0; white-space: pre-wrap; font-size: 0.72rem; }
+.actions { display: flex; gap: 0.4rem; }
+.actions button { cursor: pointer; }
+.actions button:disabled, .pagination button:disabled { cursor: not-allowed; opacity: 0.5; }
+.rowMessage { min-width: 12rem; margin: 0.5rem 0 0; color: var(--color-text-secondary); font-size: 0.78rem; }
+.empty { padding: 1rem; color: var(--color-text-secondary); }
+.pagination { justify-content: center; }
+@media (max-width: 700px) {
+  .toolbar { align-items: flex-start; flex-direction: column; }
+  .table { min-width: 70rem; }
+}
