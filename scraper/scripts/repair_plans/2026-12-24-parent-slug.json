@@ -1,0 +1,21 @@
+[
+  {
+    "slug": "dragon-ball-z",
+    "owner_series_id": "dragon-ball-z",
+    "comment": "T-019. Owner holds principal_slug dragon-ball-z (https://animeav1.com/media/dragon-ball-z); its MAL id/metadata is wrong (P-032, out of scope). The other four audit cases are not handled by this tool (no owner holding the page, or own episodes to keep): see 2026-12-24-parent-slug-direct.md.",
+    "release": [
+      {
+        "series_id": "mal-14837",
+        "principal_slug": "dragon-ball-z-movie-14-kami-to-kami",
+        "fallback_slug": null,
+        "comment": "Own AnimeAV1 page found: https://animeav1.com/media/dragon-ball-z-movie-14-kami-to-kami (Dragon Ball Z Pelicula 14: Battle of Gods, 1 episode). Fails strict ADR-016 validation only on the Spanish title (exact match) and unparsed type; assigned as an admin decision approved by the user on 2026-12-24."
+      },
+      {
+        "series_id": "mal-25389",
+        "principal_slug": "dragon-ball-z-movie-15-fukkatsu-no-f",
+        "fallback_slug": null,
+        "comment": "Own AnimeAV1 page found: https://animeav1.com/media/dragon-ball-z-movie-15-fukkatsu-no-f (Dragon Ball Z Pelicula 15: La Resurreccion de F, 1 episode). Same validation caveat and admin approval as mal-14837."
+      }
+    ]
+  }
+]
