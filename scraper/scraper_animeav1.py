@@ -197,6 +197,28 @@ def find_best_animeav1_match(title: str, alt_titles: list[str] | None = None) ->
 _TYPE_LABELS_YEAR_RE = re.compile(r"^\d{4}$")
 
 
+# The page's JS data carries the full list as ``episodes:[{id:8849,number:1},...]``
+# (unquoted keys, so not JSON). The lookbehind skips keys merely ending in it.
+_EMBEDDED_EPISODES_RE = re.compile(r"(?<!\w)episodes:\[(\{[^\[\]]*\})\]")
+_EMBEDDED_NUMBER_RE = re.compile(r"(?<!\w)number:(\d+)(?![\d.])")
+_EPISODES_TOTAL_RE = re.compile(r"(?<!\w)episodesCount:(\d+)")
+
+
+def _extract_embedded_episode_numbers(html: str, slug: str) -> list[int]:
+    """Sorted unique episode numbers from the embedded list, or [] if unusable."""
+    m = _EMBEDDED_EPISODES_RE.search(html)
+    if not m:
+        return []
+    numbers = sorted({int(n) for n in _EMBEDDED_NUMBER_RE.findall(m.group(1))})
+    total = _EPISODES_TOTAL_RE.search(html)
+    if numbers and total and int(total.group(1)) != len(numbers):
+        logger.warning(
+            "scraper_animeav1: slug=%r declares episodesCount=%s but lists %d episodes",
+            slug, total.group(1), len(numbers),
+        )
+    return numbers
+
+
 def _parse_animeav1_page(html: str, slug: str) -> dict:
     """Parse a /media/{slug} page into title, type, year and episodes.
 
@@ -242,39 +264,39 @@ def _parse_animeav1_page(html: str, slug: str) -> dict:
         if cdn_m:
             numeric_id = cdn_m.group(1)
 
-    episodes = []
+    # Anchor cards only cover the first 50 episodes, but carry real thumbnails.
     ep_pattern = re.compile(rf"^/media/{re.escape(slug)}/(\d+)$")
-
-    seen = set()
+    card_thumbnails: dict[int, str | None] = {}
     for link in soup.find_all("a", href=ep_pattern):
         href = link.get("href", "")
         m = ep_pattern.match(href)
         if not m:
             continue
         ep_num = int(m.group(1))
-        if ep_num in seen:
+        if ep_num in card_thumbnails:
             continue
-        seen.add(ep_num)
 
-        thumbnail_url = None
-        if numeric_id:
+        # Prefer an actual img in the card; handle lazy-loaded src attributes.
+        src = None
+        img = link.find("img")
+        if img:
+            src = img.get("src") or img.get("data-src") or img.get("data-lazy-src") or img.get("data-original") or None
+        card_thumbnails[ep_num] = src
+
+    numbers = _extract_embedded_episode_numbers(html, slug) or sorted(card_thumbnails)
+
+    episodes = []
+    for ep_num in numbers:
+        thumbnail_url = card_thumbnails.get(ep_num)
+        if not thumbnail_url and numeric_id:
             thumbnail_url = (
                 f"https://cdn.animeav1.com/screenshots/{numeric_id}/{ep_num}.jpg"
             )
-
-        # Prefer an actual img in the card; handle lazy-loaded src attributes.
-        img = link.find("img")
-        if img:
-            src = img.get("src") or img.get("data-src") or img.get("data-lazy-src") or img.get("data-original")
-            if src:
-                thumbnail_url = src
-
         episodes.append({
             "episode_number": ep_num,
             "thumbnail_url": thumbnail_url,
         })
 
-    episodes.sort(key=lambda e: e["episode_number"])
     return {
         "title": page_title,
         "media_type": media_type,
@@ -309,9 +331,10 @@ def scrape_animeav1_episodes(slug: str) -> list[dict]:
     """Fetch the episode list for a series from AnimeAV1.
 
     GET https://animeav1.com/media/{slug}
-    Parses episode cards and returns episode_number + thumbnail_url.
-    Episode number comes from href="/media/{slug}/{N}".
-    Thumbnail is best-effort from the CDN pattern; nullable.
+    Returns episode_number + thumbnail_url.
+    Episode numbers come from the embedded JS list, or from the
+    href="/media/{slug}/{N}" cards when the page has none.
+    Thumbnail is the card image, else the CDN pattern; nullable.
 
     Returns:
         list of { episode_number: int, thumbnail_url: str | None }
