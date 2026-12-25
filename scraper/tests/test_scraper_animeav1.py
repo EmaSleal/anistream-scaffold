@@ -18,6 +18,7 @@ os.environ.setdefault("SERVICE_SECRET", "test-service-secret-for-tests-only")
 
 from unittest.mock import patch, MagicMock
 import pytest
+import requests
 
 
 # ---------------------------------------------------------------------------
@@ -208,3 +209,63 @@ class TestAnimeAV1HasDub:
             result = animeav1_has_dub("naruto")
 
         assert result is False
+
+
+# ---------------------------------------------------------------------------
+# Charset: AnimeAV1 sends text/html without charset, requests assumes latin-1
+# ---------------------------------------------------------------------------
+
+def _latin1_response(html: str, status: int = 200) -> requests.Response:
+    """A real Response with UTF-8 bytes and the ISO-8859-1 fallback encoding."""
+    resp = requests.Response()
+    resp.status_code = status
+    resp._content = html.encode("utf-8")
+    resp.headers["Content-Type"] = "text/html"
+    resp.encoding = "ISO-8859-1"
+    return resp
+
+
+_MOVIE_PAGE = """
+<html><body>
+  <div><h1>Dragon Ball Z Película 14: Battle of Gods</h1></div>
+  <div class="flex flex-wrap"><span>Película</span><span>•</span><span>2013</span></div>
+</body></html>
+"""
+
+
+class TestUtf8Decoding:
+
+    def test_page_title_and_type_are_decoded_as_utf8(self):
+        from domain.source_match import media_type_family
+        from scraper_animeav1 import fetch_animeav1_page
+
+        with patch("scraper_animeav1._scraper") as mock_scraper:
+            mock_scraper.get.return_value = _latin1_response(_MOVIE_PAGE)
+            page = fetch_animeav1_page("dragon-ball-z-movie-14-kami-to-kami")
+
+        assert page["title"] == "Dragon Ball Z Película 14: Battle of Gods"
+        assert media_type_family(page["media_type"]) == "movie"
+
+    def test_search_titles_are_decoded_as_utf8(self):
+        from scraper_animeav1 import search_animeav1
+
+        html = '<article><a href="/media/x"></a><h3>Película Ñ</h3></article>'
+        with patch("scraper_animeav1._scraper") as mock_scraper:
+            mock_scraper.get.return_value = _latin1_response(html)
+            results = search_animeav1("x")
+
+        assert [r["title"] for r in results] == ["Película Ñ"]
+
+    @pytest.mark.parametrize("call", [
+        lambda m: m.scrape_animeav1_hash("x", 1),
+        lambda m: m.animeav1_has_dub("x"),
+    ])
+    def test_episode_page_gets_are_decoded_as_utf8(self, call):
+        import scraper_animeav1
+
+        resp = _latin1_response(_page_both_rows())
+        with patch("scraper_animeav1._scraper") as mock_scraper:
+            mock_scraper.get.return_value = resp
+            call(scraper_animeav1)
+
+        assert resp.encoding == "utf-8"

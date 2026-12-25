@@ -4,10 +4,15 @@ import os
 import sys
 from unittest.mock import MagicMock
 
+import pytest
+import requests
+
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "scripts"))
 
 import audit_source_slugs as audit  # noqa: E402
+import scraper_animeav1  # noqa: E402
+import scraper_jkanime  # noqa: E402
 from tests.test_audit_shared_slug_offsets import _FakeClient  # noqa: E402
 
 
@@ -41,6 +46,40 @@ class TestAuditRow:
         assert gone["verdict"] == "suspect" and gone["checks"] == "fetch_failed"
 
 
+def _http(status):
+    resp = requests.Response()
+    resp.status_code = status
+    resp._content = b""
+    return resp
+
+
+_SCRAPERS = [
+    ("animeav1", scraper_animeav1, "fetch_animeav1_page"),
+    ("jkanime", scraper_jkanime, "fetch_jkanime_series_info"),
+]
+
+
+class TestPageGone:
+    @pytest.mark.parametrize("source,module,fetch", _SCRAPERS)
+    @pytest.mark.parametrize("status,expected", [(404, "page_gone"), (503, "fetch_failed")])
+    def test_audit_separates_removed_pages_from_other_errors(
+        self, monkeypatch, source, module, fetch, status, expected
+    ):
+        monkeypatch.setattr(module, "_scraper", MagicMock(get=MagicMock(return_value=_http(status))))
+
+        page_title, page, failure = audit._page_facts(source, "removed")
+        row = audit.audit_row(_s("a", "Show"), source, "removed", page_title, page, failure)
+
+        assert row["checks"] == expected
+        assert row["verdict"] == "suspect" and row["page_title"] == ""
+
+    @pytest.mark.parametrize("source,module,fetch", _SCRAPERS)
+    def test_ingest_callers_still_get_none_on_404(self, monkeypatch, source, module, fetch):
+        monkeypatch.setattr(module, "_scraper", MagicMock(get=MagicMock(return_value=_http(404))))
+
+        assert getattr(module, fetch)("removed") is None
+
+
 class TestMain:
     def test_zero_writes_and_expected_csvs(self, tmp_path, monkeypatch):
         series = [
@@ -55,9 +94,9 @@ class TestMain:
         monkeypatch.setattr(audit, "OUTPUT_DIR", str(tmp_path))
         monkeypatch.setattr(audit, "REQUEST_DELAY", 0)
         monkeypatch.setattr(audit.time, "sleep", lambda s: None)
-        monkeypatch.setattr(audit, "fetch_animeav1_page", lambda slug: {
+        monkeypatch.setattr(audit, "fetch_animeav1_page", lambda slug, **kw: {
             "title": "Show", "media_type": "TV Anime", "year": 2018, "episode_count": 13})
-        monkeypatch.setattr(audit, "fetch_jkanime_series_info", lambda slug: None)
+        monkeypatch.setattr(audit, "fetch_jkanime_series_info", lambda slug, **kw: None)
 
         assert audit.main() == 0
         assert client.writes == []

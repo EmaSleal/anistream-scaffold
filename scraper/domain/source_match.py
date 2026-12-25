@@ -25,6 +25,10 @@ EPISODE_TOLERANCE = 2
 # MAL media types that are not real series: skipped by franchise discovery.
 SKIPPED_MEDIA_TYPES = frozenset({"cm", "pv", "music"})
 
+class PageGone(Exception):
+    """A source page answered HTTP 404: the slug points to a removed page."""
+
+
 _PUNCT_RE = re.compile(r"[^\w\s]", re.UNICODE)
 _SPACE_RE = re.compile(r"\s+")
 

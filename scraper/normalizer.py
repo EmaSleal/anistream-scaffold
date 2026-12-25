@@ -1,5 +1,6 @@
 import re
 from domain.simulcast import resolve_simulcast_status
+from domain.source_match import normalize_title
 
 RATING_MAP = {
     "G - All Ages": "G",
@@ -16,6 +17,16 @@ def _slugify(text: str) -> str:
     text = re.sub(r"[\s_]+", "-", text)
     text = re.sub(r"-+", "-", text)
     return text
+
+
+def with_romaji(titles: list[str], romaji: str | None) -> list[str]:
+    """``titles`` plus the romaji default title, unless already present.
+
+    "Present" means equal after ``normalize_title``. Existing entries are kept.
+    """
+    if not romaji or normalize_title(romaji) in {normalize_title(t) for t in titles}:
+        return list(titles)
+    return [*titles, romaji]
 
 
 def normalize(
@@ -55,7 +66,11 @@ def normalize(
     themes = [t["name"] for t in raw.get("themes", [])]
     all_genres = list(dict.fromkeys(genres + themes))  # dedup, preserve order
 
-    titles = [t["title"] for t in raw.get("titles", []) if t.get("title")]
+    # raw["title"] is the MAL romaji title, which source sites catalog under; the
+    # MAL API v2 shape does not repeat it inside raw["titles"].
+    titles = with_romaji(
+        [t["title"] for t in raw.get("titles", []) if t.get("title")], raw.get("title")
+    )
 
     airing = raw.get("airing", False)
     is_simulcast = resolve_simulcast_status(

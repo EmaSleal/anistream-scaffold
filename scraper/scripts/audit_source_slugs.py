@@ -17,7 +17,8 @@ Writes, under ``scripts/output/``:
 Nothing is deleted or modified: the database is only read (paginated via
 db._paging.fetch_all, ADR-010) and page fetches are rate-limited with
 ``REQUEST_DELAY``. A page that cannot be fetched is verdict ``suspect``
-(page_title empty, checks ``fetch_failed``).
+(page_title empty, checks ``page_gone`` for a removed page, HTTP 404, and
+``fetch_failed`` for any other error).
 """
 import csv
 import json
@@ -30,7 +31,12 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import storage  # noqa: E402
 from config import REQUEST_DELAY  # noqa: E402
 from db._paging import fetch_all  # noqa: E402
-from domain.source_match import SKIPPED_MEDIA_TYPES, is_exact_match, validate_candidate  # noqa: E402
+from domain.source_match import (  # noqa: E402
+    SKIPPED_MEDIA_TYPES,
+    PageGone,
+    is_exact_match,
+    validate_candidate,
+)
 from scraper_animeav1 import fetch_animeav1_page  # noqa: E402
 from scraper_jkanime import fetch_jkanime_series_info  # noqa: E402
 
@@ -56,21 +62,25 @@ def _fetch_series() -> list[dict]:
 
 
 def _page_facts(source: str, slug: str):
-    """``(page_title, page_facts)`` for a slug; ``(None, None)`` on fetch failure."""
-    if source == "animeav1":
-        page = fetch_animeav1_page(slug)
-    else:
-        page = fetch_jkanime_series_info(slug)
+    """``(page_title, page_facts, failure)`` for a slug.
+
+    ``failure`` is None on success, else ``page_gone`` or ``fetch_failed``.
+    """
+    fetch = fetch_animeav1_page if source == "animeav1" else fetch_jkanime_series_info
+    try:
+        page = fetch(slug, raise_if_gone=True)
+    except PageGone:
+        return None, None, "page_gone"
     if not page:
-        return None, None
-    return page.get("title"), page
+        return None, None, "fetch_failed"
+    return page.get("title"), page, None
 
 
-def audit_row(series: dict, source: str, slug: str, page_title, page) -> dict:
+def audit_row(series: dict, source: str, slug: str, page_title, page, failure=None) -> dict:
     """Pure: the CSV row for one stored (series, source, slug)."""
     titles = [series.get("title"), *(series.get("titles") or [])]
     if page is None:
-        exact, checks, verdict = False, "fetch_failed", "suspect"
+        exact, checks, verdict = False, failure or "fetch_failed", "suspect"
     else:
         exact = is_exact_match(page_title, titles)
         validation = validate_candidate(page, series)
@@ -130,8 +140,8 @@ def main() -> int:
             if not slug:
                 continue
             time.sleep(REQUEST_DELAY)
-            page_title, page = _page_facts(source, slug)
-            row = audit_row(s, source, slug, page_title, page)
+            page_title, page, failure = _page_facts(source, slug)
+            row = audit_row(s, source, slug, page_title, page, failure)
             rows.append(row)
             print(f"  [{row['verdict']}] {s['id']} {source}={slug} page={row['page_title']!r} {row['checks']}")
 
