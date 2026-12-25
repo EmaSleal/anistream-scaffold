@@ -4,7 +4,7 @@ import cloudscraper
 from bs4 import BeautifulSoup
 from config import CLOUDSCRAPER_BROWSER
 from fetcher import _extract_base_title
-from domain.source_match import SUGGESTION_MIN_SCORE, split_candidates
+from domain.source_match import SUGGESTION_MIN_SCORE, PageGone, split_candidates
 
 _scraper = cloudscraper.create_scraper(browser=CLOUDSCRAPER_BROWSER)
 
@@ -155,7 +155,7 @@ def find_best_jkanime_match(title: str, alt_titles: list[str] | None = None) -> 
     return exacts[0] if exacts else None
 
 
-def fetch_jkanime_series_info(slug: str) -> dict | None:
+def fetch_jkanime_series_info(slug: str, raise_if_gone: bool = False) -> dict | None:
     """Fetch episode count, status, type and start year from a jkanime page.
 
     GET https://jkanime.net/{slug}/
@@ -165,10 +165,15 @@ def fetch_jkanime_series_info(slug: str) -> dict | None:
     Returns {"episode_count", "status", "media_type", "year", "title"} (each None when
     absent), or None on any error / empty page (fail-open — caller falls back
     to metadata-only episodes).
+    With ``raise_if_gone`` a 404 raises ``PageGone`` instead (used by the audit).
     """
     try:
         resp = _scraper.get(f"{JKANIME_BASE}/{slug}/", timeout=20)
+        if raise_if_gone and resp.status_code == 404:
+            raise PageGone(slug)
         resp.raise_for_status()
+    except PageGone:
+        raise
     except Exception:
         return None
 

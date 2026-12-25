@@ -12,7 +12,7 @@ import cloudscraper
 from bs4 import BeautifulSoup
 from config import CLOUDSCRAPER_BROWSER
 from fetcher import _extract_base_title
-from domain.source_match import SUGGESTION_MIN_SCORE, split_candidates
+from domain.source_match import SUGGESTION_MIN_SCORE, PageGone, split_candidates
 
 logger = logging.getLogger(__name__)
 
@@ -30,6 +30,17 @@ _ZILLA_HASH_RE = re.compile(
 )
 
 
+def _get_html(url: str, **kwargs):
+    """GET an AnimeAV1 HTML page, always decoded as UTF-8.
+
+    The site sends ``text/html`` with no charset, so requests would fall back to
+    ISO-8859-1 and mangle every non-ASCII title and type label.
+    """
+    resp = _scraper.get(url, timeout=20, **kwargs)
+    resp.encoding = "utf-8"
+    return resp
+
+
 def search_animeav1(query: str) -> list[dict]:
     """Search the AnimeAV1 catalog and return matching series.
 
@@ -41,11 +52,7 @@ def search_animeav1(query: str) -> list[dict]:
         Empty list on any error or no results.
     """
     try:
-        resp = _scraper.get(
-            f"{ANIMEAV1_BASE}/catalogo",
-            params={"search": query},
-            timeout=20,
-        )
+        resp = _get_html(f"{ANIMEAV1_BASE}/catalogo", params={"search": query})
         resp.raise_for_status()
     except Exception:
         return []
@@ -277,20 +284,21 @@ def _parse_animeav1_page(html: str, slug: str) -> dict:
     }
 
 
-def fetch_animeav1_page(slug: str) -> dict | None:
+def fetch_animeav1_page(slug: str, raise_if_gone: bool = False) -> dict | None:
     """GET /media/{slug} once and return ``{title, media_type, year,
     episode_count, episodes}``, or None on any HTTP error.
 
     Used both to validate a candidate (ADR-016) and to build its episodes, so
     callers can reuse ``episodes`` instead of fetching the page twice.
+    With ``raise_if_gone`` a 404 raises ``PageGone`` instead (used by the audit).
     """
     try:
-        resp = _scraper.get(
-            f"{ANIMEAV1_BASE}/media/{slug}",
-            headers=_ZILLA_HEADERS,
-            timeout=20,
-        )
+        resp = _get_html(f"{ANIMEAV1_BASE}/media/{slug}", headers=_ZILLA_HEADERS)
+        if raise_if_gone and resp.status_code == 404:
+            raise PageGone(slug)
         resp.raise_for_status()
+    except PageGone:
+        raise
     except Exception as exc:
         logger.warning("scraper_animeav1: HTTP error for slug=%r: %s", slug, exc)
         return None
@@ -381,7 +389,7 @@ def scrape_animeav1_hash(
     """
     url = f"{ANIMEAV1_BASE}/media/{serie_slug}/{episode_number}"
     try:
-        resp = _scraper.get(url, headers=_ZILLA_HEADERS, timeout=20)
+        resp = _get_html(url, headers=_ZILLA_HEADERS)
         resp.raise_for_status()
     except Exception:
         return None
@@ -437,7 +445,7 @@ def animeav1_has_dub(serie_slug: str, episode_number: int = 1) -> bool:
     """
     url = f"{ANIMEAV1_BASE}/media/{serie_slug}/{episode_number}"
     try:
-        resp = _scraper.get(url, headers=_ZILLA_HEADERS, timeout=20)
+        resp = _get_html(url, headers=_ZILLA_HEADERS)
         resp.raise_for_status()
     except Exception:
         return False
