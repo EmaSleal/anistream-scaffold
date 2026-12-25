@@ -269,3 +269,85 @@ class TestUtf8Decoding:
             call(scraper_animeav1)
 
         assert resp.encoding == "utf-8"
+
+
+# ---------------------------------------------------------------------------
+# Full episode list: anchors stop at 50, the rest is only in the embedded JS
+# ---------------------------------------------------------------------------
+
+def _series_page(anchors: int, embedded: list[int] | None = None, numeric_id: str | None = "77") -> str:
+    id_attr = f' data-id="{numeric_id}"' if numeric_id else ""
+    cards = "".join(
+        f'<a href="/media/long-show/{n}"><img src="https://img.test/card-{n}.jpg"></a>'
+        for n in range(1, anchors + 1)
+    )
+    script = ""
+    if embedded is not None:
+        # Non-sequential ids, unquoted keys, plus a decoy "dependencies:[" array.
+        entries = ",".join(f"{{id:{90000 - n},number:{n}}}" for n in embedded)
+        script = (
+            '<script>x={dependencies:[{number:9999}],'
+            f"episodesCount:{len(set(embedded))},episodes:[{entries}]}}</script>"
+        )
+    return f"<html><body><div{id_attr}></div>{cards}{script}</body></html>"
+
+
+class TestEmbeddedEpisodeList:
+
+    def test_embedded_list_returns_episodes_beyond_the_anchors(self):
+        from scraper_animeav1 import _parse_animeav1_page
+
+        html = _series_page(50, list(range(1, 121)))
+        page = _parse_animeav1_page(html, "long-show")
+
+        assert page["episode_count"] == 120
+        assert [e["episode_number"] for e in page["episodes"]] == list(range(1, 121))
+        thumbs = [e["thumbnail_url"] for e in page["episodes"]]
+        assert thumbs[:50] == [f"https://img.test/card-{n}.jpg" for n in range(1, 51)]
+        assert thumbs[50:] == [
+            f"https://cdn.animeav1.com/screenshots/77/{n}.jpg" for n in range(51, 121)
+        ]
+
+    @pytest.mark.parametrize("script", [
+        "",
+        "<script>x={episodes:[]}</script>",
+        "<script>x={episodes:[{id:1},{id:2}]}</script>",
+        "<script>x={episodes:loadLater()}</script>",
+    ])
+    def test_without_usable_embedded_list_falls_back_to_anchors(self, script):
+        from scraper_animeav1 import _parse_animeav1_page
+
+        html = _series_page(3).replace("</body>", f"{script}</body>")
+        page = _parse_animeav1_page(html, "long-show")
+
+        assert page["episode_count"] == 3
+        assert page["episodes"] == [
+            {"episode_number": n, "thumbnail_url": f"https://img.test/card-{n}.jpg"}
+            for n in (1, 2, 3)
+        ]
+
+    def test_embedded_duplicates_are_removed_and_sorted(self):
+        from scraper_animeav1 import _parse_animeav1_page
+
+        html = _series_page(1, [3, 1, 2, 3, 1])
+        page = _parse_animeav1_page(html, "long-show")
+
+        assert page["episode_count"] == 3
+        assert [e["episode_number"] for e in page["episodes"]] == [1, 2, 3]
+
+    def test_embedded_episode_without_card_or_numeric_id_has_no_thumbnail(self):
+        from scraper_animeav1 import _parse_animeav1_page
+
+        html = _series_page(1, [1, 2], numeric_id=None)
+        page = _parse_animeav1_page(html, "long-show")
+
+        assert page["episodes"][1] == {"episode_number": 2, "thumbnail_url": None}
+
+    @pytest.mark.parametrize("attr", ["src", "data-src", "data-lazy-src", "data-original"])
+    def test_empty_image_attribute_without_numeric_id_gives_none(self, attr):
+        from scraper_animeav1 import _parse_animeav1_page
+
+        html = f'<a href="/media/long-show/1"><img {attr}=""></a>'
+        page = _parse_animeav1_page(html, "long-show")
+
+        assert page["episodes"] == [{"episode_number": 1, "thumbnail_url": None}]
